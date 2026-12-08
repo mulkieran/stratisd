@@ -377,6 +377,8 @@ pub fn unsigned_to_timestamp(secs: u64, nanos: u32) -> StratisResult<UtcDateTime
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -423,38 +425,6 @@ mod tests {
     }
 
     #[test]
-    fn test_unsigned_to_timestamp() {
-        for seconds in [
-            0,
-            1,
-            59,
-            60,
-            1_483_228_799,
-            UtcDateTime::MAX.unix_timestamp() as u64,
-        ] {
-            for nanos in [0, 1, 123_456_789, 999_999_999] {
-                let timestamp = unsigned_to_timestamp(seconds, nanos).unwrap();
-                assert_eq!(timestamp.unix_timestamp(), seconds as i64);
-                assert_eq!(timestamp.nanosecond(), nanos);
-            }
-        }
-    }
-
-    #[test]
-    fn test_unsigned_to_timestamp_out_of_range() {
-        for seconds in [
-            UtcDateTime::MAX.unix_timestamp() as u64 + 1,
-            i64::MAX as u64,
-            u64::MAX,
-        ] {
-            assert_matches!(unsigned_to_timestamp(seconds, 0), Err(_));
-        }
-        for nanos in [1_000_000_000, 2_000_000_000, u32::MAX] {
-            assert_matches!(unsigned_to_timestamp(0, nanos), Err(_));
-        }
-    }
-
-    #[test]
     fn test_timestamp_leap_second() {
         // Chrono accepts a leap-second marker by allowing nanoseconds >= 1e9
         // at second 59. Our API formatter inputs come from the system clock or
@@ -477,27 +447,51 @@ mod tests {
 
     proptest! {
         #[test]
-        fn test_unsigned_to_timestamp_proptest_roundtrip(
-            seconds in 0u64..=u64::try_from(UtcDateTime::MAX.unix_timestamp()).unwrap(),
-            nanos in 0u32..1_000_000_000,
+        fn test_unsigned_to_timestamp_roundtrip(
+            seconds in prop_oneof![
+                Just(0u64),
+                Just(1u64),
+                Just(59u64),
+                Just(60u64),
+                Just(1_483_228_799u64),
+                Just(u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough")),
+                0u64..=u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough"),
+            ],
+            nanos in prop_oneof![
+                Just(0u32),
+                Just(1u32),
+                Just(123_456_789u32),
+                Just(999_999_999u32),
+                0u32..1_000_000_000,
+            ],
         ) {
             let timestamp = unsigned_to_timestamp(seconds, nanos).unwrap();
-            prop_assert_eq!(timestamp.unix_timestamp(), i64::try_from(seconds).unwrap());
+            prop_assert_eq!(timestamp.unix_timestamp(), i64::try_from(seconds).expect("MAX unix_timestamp does not overflow i64"));
             prop_assert_eq!(timestamp.nanosecond(), nanos);
         }
 
         #[test]
-        fn test_unsigned_to_timestamp_proptest_invalid_seconds(
-            seconds in (u64::try_from(UtcDateTime::MAX.unix_timestamp()).unwrap() + 1)..=u64::MAX,
+        fn test_unsigned_to_timestamp_invalid_seconds(
+            seconds in prop_oneof![
+                Just(u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough") + 1),
+                Just(i64::MAX as u64),
+                Just(u64::MAX),
+                (u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("max unix_timestamp is within positive i64 bound") + 1)..=u64::MAX,
+            ],
             nanos in 0u32..1_000_000_000,
         ) {
             prop_assert!(unsigned_to_timestamp(seconds, nanos).is_err());
         }
 
         #[test]
-        fn test_unsigned_to_timestamp_proptest_invalid_nanoseconds(
-            seconds in 0u64..=u64::try_from(UtcDateTime::MAX.unix_timestamp()).unwrap(),
-            nanos in 1_000_000_000u32..=u32::MAX,
+        fn test_unsigned_to_timestamp_invalid_nanoseconds(
+            seconds in 0u64..=u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("max unix_timestamp is within positive i64 bound"),
+            nanos in prop_oneof![
+                Just(1_000_000_000u32),
+                Just(2_000_000_000u32),
+                Just(u32::MAX),
+                1_000_000_000u32..=u32::MAX,
+            ],
         ) {
             prop_assert!(unsigned_to_timestamp(seconds, nanos).is_err());
         }
