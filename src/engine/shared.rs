@@ -449,20 +449,19 @@ mod tests {
         #[test]
         fn test_unsigned_to_timestamp_roundtrip(
             seconds in prop_oneof![
-                Just(0u64),
-                Just(1u64),
-                Just(59u64),
-                Just(60u64),
-                Just(1_483_228_799u64),
-                Just(u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough")),
-                0u64..=u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough"),
+                1 => prop::sample::select(vec![
+                    0u64,
+                    1u64,
+                    59u64,
+                    60u64,
+                    1_483_228_799u64,
+                    u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough"),
+                ]),
+                9 => 0u64..=u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough"),
             ],
             nanos in prop_oneof![
-                Just(0u32),
-                Just(1u32),
-                Just(123_456_789u32),
-                Just(999_999_999u32),
-                0u32..1_000_000_000,
+                1 => prop::sample::select(vec![0u32, 1u32, 123_456_789u32, 999_999_999u32]),
+                9 => 0u32..1_000_000_000,
             ],
         ) {
             let timestamp = unsigned_to_timestamp(seconds, nanos).unwrap();
@@ -473,10 +472,12 @@ mod tests {
         #[test]
         fn test_unsigned_to_timestamp_invalid_seconds(
             seconds in prop_oneof![
-                Just(u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough") + 1),
-                Just(i64::MAX as u64),
-                Just(u64::MAX),
-                (u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("max unix_timestamp is within positive i64 bound") + 1)..=u64::MAX,
+                1 => prop::sample::select(vec![
+                    u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("u64 is big enough") + 1,
+                    i64::MAX as u64,
+                    u64::MAX,
+                ]),
+                9 => (u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("max unix_timestamp is within positive i64 bound") + 1)..=u64::MAX,
             ],
             nanos in 0u32..1_000_000_000,
         ) {
@@ -487,10 +488,8 @@ mod tests {
         fn test_unsigned_to_timestamp_invalid_nanoseconds(
             seconds in 0u64..=u64::try_from(UtcDateTime::MAX.unix_timestamp()).expect("max unix_timestamp is within positive i64 bound"),
             nanos in prop_oneof![
-                Just(1_000_000_000u32),
-                Just(2_000_000_000u32),
-                Just(u32::MAX),
-                1_000_000_000u32..=u32::MAX,
+                1 => prop::sample::select(vec![1_000_000_000u32, 2_000_000_000u32, u32::MAX]),
+                9 => 1_000_000_000u32..=u32::MAX,
             ],
         ) {
             prop_assert!(unsigned_to_timestamp(seconds, nanos).is_err());
